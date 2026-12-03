@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>英文短文朗讀練習</title>
+<style>
+:root{--bg:#f6f7f4;--card:#fff;--ink:#1d2a2a;--mute:#5d6b6b;--line:#d9dfdb;--accent:#1f6f6b;--accent-ink:#fff;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root{--bg:#121a1a;--card:#1b2625;--ink:#e6efed;--mute:#9db0ad;--line:#2f3f3d;--accent:#5fc4bc;--accent-ink:#0b1a19}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif}
+main{max-width:860px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:1.5rem;margin:0 0 4px}
+.sub{color:var(--mute);margin:0 0 20px;font-size:.9rem}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
+h2{font-size:1.05rem;margin:0 0 12px}
+textarea{width:100%;min-height:150px;font:1.05rem/1.7 Georgia,serif;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);resize:vertical}
+label{display:flex;flex-direction:column;gap:4px;font-size:.85rem;color:var(--mute)}
+select{font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);max-width:100%}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:9px 14px;border-radius:8px}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+button:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-top:12px}
+#passage{font:1.25rem/2.1 Georgia,"Times New Roman",serif;max-width:68ch}
+.w{padding:1px 3px;border-radius:5px;cursor:pointer}
+.w:hover{background:var(--line)}
+.w.now{background:var(--accent);color:var(--accent-ink)}
+.note{font-size:.8rem;color:var(--mute);margin:10px 0 0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>英文短文朗讀練習</h1>
+<p class="sub">貼上英文短文，聆聽示範朗讀並跟著逐字高亮練習。</p>
+
+<section>
+<h2>1. 貼上短文</h2>
+<textarea id="src" placeholder="在這裡貼上英文短文…" aria-label="英文短文"></textarea>
+<div class="bar"><button class="primary" id="go">開始練習</button><button id="clr">清除</button></div>
+</section>
+
+<section id="pSec" hidden>
+<h2>2. 聆聽與跟讀</h2>
+<div id="passage" aria-live="polite"></div>
+<div class="bar">
+<button class="primary" id="play">▶ 播放</button>
+<button id="pause">❚❚ 暫停</button>
+<button id="stop">■ 停止</button>
+<label>語速
+<select id="rate"><option value="0.6">很慢</option><option value="0.8">慢速</option><option value="1" selected>正常</option><option value="1.2">稍快</option></select></label>
+<label>聲音
+<select id="voice"></select></label>
+</div>
+<p class="note">小技巧：點任何一個單字，就會從那個字開始朗讀。</p>
+<p class="note" id="msg"></p>
+</section>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+let tokens=[],voices=[],timer=null;
+
+function loadVoices(){
+  voices=(window.speechSynthesis?speechSynthesis.getVoices():[]).filter(v=>/^en/i.test(v.lang));
+  $("voice").innerHTML=voices.map((v,i)=>`<option value="${i}">${v.name}（${v.lang}）</option>`).join("")||"<option>預設聲音</option>";
+}
+if(window.speechSynthesis){loadVoices();speechSynthesis.onvoiceschanged=loadVoices}
+else $("msg").textContent="此瀏覽器不支援語音朗讀，請改用 Chrome、Edge 或 Safari。";
+
+try{const t=localStorage.getItem("passage");if(t)$("src").value=t}catch(e){}
+
+$("go").onclick=()=>{
+  const t=$("src").value.trim();
+  if(!t){$("msg").textContent="";return}
+  try{localStorage.setItem("passage",t)}catch(e){}
+  tokens=t.split(/\s+/);
+  const el=$("passage");el.innerHTML="";
+  tokens.forEach((w,i)=>{
+    const s=document.createElement("span");s.className="w";s.id="w"+i;s.textContent=w;
+    s.onclick=()=>speak(i);el.append(s," ");
+  });
+  $("pSec").hidden=false;$("msg").textContent="";
+  $("pSec").scrollIntoView({behavior:"smooth"});
+};
+$("clr").onclick=()=>{$("src").value="";stop();$("pSec").hidden=true;try{localStorage.removeItem("passage")}catch(e){}};
+
+function hl(i){document.querySelectorAll(".w.now").forEach(e=>e.classList.remove("now"));if(i>=0)$("w"+i)?.classList.add("now")}
+function stop(){clearInterval(timer);if(window.speechSynthesis)speechSynthesis.cancel();hl(-1)}
+
+function speak(start){
+  if(!window.speechSynthesis||!tokens.length)return;
+  stop();
+  const part=tokens.slice(start),offs=[];let p=0;
+  part.forEach(t=>{offs.push(p);p+=t.length+1});
+  const u=new SpeechSynthesisUtterance(part.join(" "));
+  u.lang="en-US";u.rate=+$("rate").value;
+  const v=voices[+$("voice").value];if(v){u.voice=v;u.lang=v.lang}
+  let got=false;
+  u.onboundary=e=>{
+    if(e.name&&e.name!=="word")return;
+    got=true;clearInterval(timer);
+    let k=0;offs.forEach((o,i)=>{if(o<=e.charIndex)k=i});hl(start+k);
+  };
+  u.onend=u.onerror=()=>{clearInterval(timer);hl(-1)};
+  speechSynthesis.speak(u);
+  // 部分聲音不提供逐字事件：改用估計速度高亮
+  setTimeout(()=>{
+    if(got||!speechSynthesis.speaking)return;
+    let k=0;const per=1000/(2.5*u.rate);hl(start);
+    timer=setInterval(()=>{k++;if(start+k>=tokens.length){clearInterval(timer);return}hl(start+k)},per);
+  },1500);
+}
+$("play").onclick=()=>speak(0);
+$("pause").onclick=()=>{
+  if(!window.speechSynthesis)return;
+  if(speechSynthesis.paused){speechSynthesis.resume();$("pause").textContent="❚❚ 暫停"}
+  else{speechSynthesis.pause();$("pause").textContent="▶ 繼續"}
+};
+$("stop").onclick=()=>{stop();$("pause").textContent="❚❚ 暫停"};
+</script>
+</body>
+</html>
